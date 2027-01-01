@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-pagina/
+# cuentas, saldos y mensajes de quien juega en este ordenador
+datos/
+.claude/
+docs/encargo2/
+.env
+.env.*
+*.log

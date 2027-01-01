@@ -1,0 +1,25 @@
+// Pista de pruebas: plataforma propia frente a la costa, separada del mapa. Aquí solo hay datos y suelo; la malla está en pistaMalla.js.
+import { techos } from '../world/humedad.js';
+import { clamp, smooth } from '../world/noise.js';
+export const X0 = 0, Z0 = 2760, Y0 = 5, MX = 565, MZ = 112, Z_PISTA = Z0 - MZ - 1, HW = 6;
+const blando = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * t * (t * (t * 6 - 15) + 10); };
+// eje: recta de cambios, curva de radio 60, recta de vuelta con enlazada, bache, franja mojada, túnel y grava, y otra curva de radio 60
+export const eje = (() => { const P = []; for (let u = -450; u < 450; u++) P.push([u, -60]); const n = Math.round(Math.PI * 60); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI; P.push([450 + Math.sin(a) * 60, -Math.cos(a) * 60]); } for (let u = 450; u > -450; u--) P.push([u, 60 - 16 * (blando(395, 335, u) - blando(335, 275, u))]); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI; P.push([-450 - Math.sin(a) * 60, Math.cos(a) * 60]); } return P; })();
+const m = eje.length, F = (f) => Float32Array.from(eje, f), at = (i) => eje[(i + m) % m];
+export const PISTA = { name: 'Pista de pruebas Calima', id: 'pista', index: -1, type: 'road', hw: HW, m, xs: F((p) => X0 + p[0]), zs: F((p) => Z0 + p[1]), ys: new Float32Array(m).fill(Y0), tx: F((p, i) => { const a = at(i - 1), b = at(i + 1); return (b[0] - a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1]); }), tz: F((p, i) => { const a = at(i - 1), b = at(i + 1); return (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[1] - a[1]); }), bridge: new Uint8Array(m), k: new Float32Array(m) };
+for (let i = 0; i < m; i++) { const a = (i + m - 2) % m, b = (i + 2) % m; let d = Math.atan2(PISTA.tz[b], PISTA.tx[b]) - Math.atan2(PISTA.tz[a], PISTA.tx[a]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; PISTA.k[i] = d / 4; }
+// elementos: [u desde, u hasta, v desde, v hasta]
+export const ELEM = { bache: [178, 182], ondas: [150, 165], mojada: [95, 110, 50, 70], tunel: [0, 70], pintura: [-43, -40, 53, 67], metal: [-56, -55, 53, 67], grava: [-130, -90, 53.5, 60], frenada: [-440, 440, -8, 8], frenoMojado: [0, 170, -8, 0], escape: [67, 100] };
+techos.push([X0 + 35, Z0 + 60, Math.PI / 2, 7.2, 35], [X0 + 102.5, Z0 + 60, Math.PI / 2, 10, 7.5, 1], [X0 + 85, Z0 - 4, Math.PI / 2, 4, 85, 1]);
+export const altura = (u, v) => { if (v < 40 || v > 80) return 0; const E = ELEM; if (u > E.bache[0] && u < E.bache[1]) return 0.11 * Math.sin(((u - E.bache[0]) / (E.bache[1] - E.bache[0])) * Math.PI) ** 2; if (u > E.ondas[0] && u < E.ondas[1]) return 0.045 * Math.sin(((u - E.ondas[0]) / 5) * Math.PI) ** 2; return 0; };
+const en = (q, u, v) => u > q[0] && u < q[1] && v > q[2] && v < q[3];
+export const dentro = (x, z) => Math.abs(x - X0) < MX && Math.abs(z - Z0) < MZ;
+const celdas = new Map(); for (let i = 0; i < m; i++) { const k = Math.floor(eje[i][0] / 16) * 4096 + Math.floor(eje[i][1] / 16); (celdas.get(k) || celdas.set(k, []).get(k)).push(i); }
+export function cerca(x, z, max = 2) { if (!dentro(x, z)) return null; const u = x - X0, v = z - Z0; let b = 1e9, k = -1; const a = Math.floor(u / 16), c = Math.floor(v / 16); for (let i = -max; i <= max; i++) for (let j = -max; j <= max; j++) for (const q of celdas.get((a + i) * 4096 + c + j) || []) { const d = (eje[q][0] - u) ** 2 + (eje[q][1] - v) ** 2; if (d < b) { b = d; k = q; } } if (k < 0) { const ue = clamp(u, -450, 450); k = v < 0 ? Math.round(ue + 450) : 900 + Math.round(Math.PI * 60) + Math.round(450 - ue); } k = Math.min(k, m - 1); const dx = u - eje[k][0], dz = v - eje[k][1], lat = -dx * PISTA.tz[k] + dz * PISTA.tx[k]; return { road: PISTA, i: k, t: k, lat, d: Math.abs(lat) < 40 ? Math.abs(lat) : Math.hypot(dx, dz), y: Y0 }; }
+export function suelo(x, z) {
+  if (!dentro(x, z)) return null; const u = x - X0, v = z - Z0, near = cerca(x, z, 1), h = Y0 + altura(u, v), E = ELEM, o = { h, s: 'paved', road: null, near, pl: true }; let dl = null; if (near.d < HW + 0.3) { o.s = 'asphalt'; } else if (en(E.frenada, u, v)) { o.s = 'asphalt'; o.near = { ...near, d: Math.abs(v), lat: v, road: FRENADA }; }
+  if (en(E.pintura, u, v)) o.m = 'pintura'; else if (en(E.metal, u, v)) o.m = 'metal'; else if (en(E.grava, u, v)) { o.s = 'dirt'; o.m = 'grava'; } else if (o.s === 'paved') { const c = u > 450 ? 450 : u < -450 ? -450 : null; if (c !== null) { const r = Math.hypot(u - c, v); if (r > E.escape[0] && r < E.escape[1]) { o.s = 'dirt'; o.m = 'grava'; } } } return o;
+}
+export const FRENADA = { ...PISTA, name: 'Carril de frenada', hw: 8 };
+// Salidas: posición, rumbo y para qué sirve cada una
+export const SALIDAS = { recta: [X0 - 440, Z0 - 57, Math.PI / 2, 'Recta de cambios'], frenada: [X0 - 430, Z0 + 4, Math.PI / 2, 'Frenada en seco'], frenadaMojada: [X0 - 430, Z0 - 4, Math.PI / 2, 'Frenada en mojado'], curva: [X0 + 330, Z0 - 60, Math.PI / 2, 'Curva de radio constante'], vuelta: [X0 + 440, Z0 + 60, -Math.PI / 2, 'Enlazada, bache, mojado, túnel y grava'], lenta: [X0 - 300, Z0 + 27, Math.PI / 2, 'Equilibrio a baja velocidad'] };

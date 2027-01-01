@@ -1,0 +1,8 @@
+{
+  "nota": "Cuentas de prueba. Solo se admiten desde este mismo equipo. Abre el juego con ?cuenta=ana, ?cuenta=bea o ?cuenta=caro: cada una usa su propia partida.",
+  "cuentas": [
+    { "quien": "ana", "nombre": "Ana (prueba)", "llave": "prueba-local-ana-0000000001" },
+    { "quien": "bea", "nombre": "Bea (prueba)", "llave": "prueba-local-bea-0000000002" },
+    { "quien": "caro", "nombre": "Caro (prueba)", "llave": "prueba-local-caro-000000003" }
+  ]
+}

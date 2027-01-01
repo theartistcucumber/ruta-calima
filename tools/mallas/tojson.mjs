@@ -1,0 +1,10 @@
+// Ejecutar desde la raíz del proyecto: pasa a JSON los .bin que generan cars, human y pack, y los borra.
+import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'fs';
+const open = (f) => { const n = readFileSync('public/a/' + f), b = n.buffer.slice(n.byteOffset, n.byteOffset + n.byteLength), h = new DataView(b).getUint32(0, true); return { b, o: 4 + h, H: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, h))) }; };
+const r = (a, d = 0) => Array.from(a, (v) => +v.toFixed(d) || 0), J = JSON.stringify;
+const save = (f, t) => { JSON.parse(t); writeFileSync('public/a/' + f, t + '\n'); console.log(f, t.length); };
+const rows = (o) => '{\n' + Object.entries(o).map(([k, v]) => J(k) + ':' + J(v)).join(',\n') + '\n}';
+if (existsSync('public/a/mundo.bin')) { const { b, o, H } = open('mundo.bin'), M = {}; for (const [k, m] of Object.entries(H.meshes)) M[k] = { p: r(new Float32Array(b, o + m.p, m.n * 3), 4), q: r(new Int8Array(b, o + m.q, m.n * 4)), u: r(new Float32Array(b, o + m.u, m.n * 2), 5), i: r(new Uint16Array(b, o + m.x, m.i)) }; const { meshes, ...rest } = H; save('mundo.json', `{"info":${J(rest)},\n"meshes":${rows(M)}}`); }
+if (existsSync('public/a/coches.bin')) { const { b, o, H } = open('coches.bin'), A = (T, [q, n]) => new T(b, o + q, n), M = {}; for (const [k, c] of Object.entries(H)) M[k] = { ...c, lods: c.lods.map((l) => ({ ...l, nr: r(A(Int8Array, l.nr)), uv: r(A(Uint16Array, l.uv)), p: r(A(Float32Array, l.p), 4), i: r(A(Uint16Array, l.i)) })) }; save('coches.json', rows(M)); }
+if (existsSync('public/a/piloto.bin')) { const { b, o: o0, H } = open('piloto.bin'); let o = o0; const take = (T, c) => { const a = new T(b, o, c); o += a.byteLength; return r(a, T === Float32Array ? 5 : 0); }, n = H.n; const M = { info: H, p: take(Float32Array, n * 3), nr: take(Int8Array, n * 4), si: take(Uint8Array, n * 4), sw: take(Uint8Array, n * 4), s: take(Int16Array, n * 4), ix: take(Uint16Array, H.i) }; save('piloto.json', rows(M)); }
+for (const f of ['mundo', 'coches', 'piloto']) if (existsSync(`public/a/${f}.bin`)) unlinkSync(`public/a/${f}.bin`);

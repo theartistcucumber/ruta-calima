@@ -1,0 +1,37 @@
+// Lo que se hace sin prisa a pie: sentarse en un banco o una terraza, apoyarse en una barandilla, mirar por el catalejo y leer el panel de un mirador.
+import * as THREE from 'three';
+import { gfx } from '../gfx/core.js';
+import { clamp, damp, smooth, wrapPi } from '../world/noise.js';
+import { nueva, funde, mueve, quieto, sentado, apoyado, manos, sentandose } from '../bikes/posturas.js';
+const S = Math.sin, C = Math.cos, M4 = new THREE.Matrix4(), SILLA = { banco: 1, silla: 1, taburete: 1 };
+
+export class Miradas {
+  constructor(g) { this.g = g; this.A = nueva(); this.B = nueva(); this.st = null; this.k = 0; this.t = 0; this.foco = null; }
+  get catalejos() { return this.g.town.catalejos || []; }
+  puntos(L) {
+    const g = this.g, p = g.pie.p; for (const s of g.gente?.red.sitios || []) { if (Math.abs(s.x - p.x) > 2.5 || Math.abs(s.z - p.z) > 2.5 || Math.abs(s.y - p.y) > 1 || s.de) continue; if (SILLA[s.que]) L.push({ x: s.x, z: s.z, y: s.y + s.h, r: 1.35, k: 0.1, txt: 'Sentarte', f: () => this.sienta(s) }); else if (s.que === 'baranda') L.push({ x: s.x + S(s.yaw) * 0.4, z: s.z + C(s.yaw) * 0.4, y: s.y + s.h, r: 1.15, k: 0.2, txt: 'Apoyarte', f: () => this.sienta(s) }); }
+    for (const o of this.catalejos) if (Math.abs(o.x - p.x) < 3 && Math.abs(o.z - p.z) < 3 && Math.abs(o.y - p.y) < 1.5) L.push({ x: o.x, z: o.z, y: o.y + 1.3, r: 1.5, k: -0.2, txt: o.que === 'panel' ? 'Leer el panel' : 'Mirar por el catalejo', f: () => this.acerca(o) });
+  }
+  // ---- asiento ----
+  sienta(s) { const g = this.g, e = SILLA[s.que] ? s.via.at(-1) : [s.x, s.z]; if (s.de) return; const P = Math.hypot(e[0] - g.pie.p.x, e[1] - g.pie.p.z) > 1.1 && s.via?.length > 1 ? s.via.slice(-2) : [e]; if (g.pie.lleva(P, s.yaw, () => { if (s.de && s.de !== this) return; s.de = this; this.st = s; this.k = 0; this.sale = false; this.t = 0; g.pie.fase = 'sitio'; g.pie.obj = null; g.rig.mezcla(1.1); })) s.de = this; else g.audio.sfx('no'); }
+  // ---- catalejo y panel: la cámara pasa a su sitio ----
+  acerca(o) { const g = this.g, d = o.que === 'panel' ? 0.75 : 0.62, x = o.x - S(o.yaw) * d, z = o.z - C(o.yaw) * d; if (!g.pie.lleva([[x, z]], o.yaw, () => { g.pie.fase = 'mira'; g.pie.obj = null; g.rig.mezcla(0.7); g.input.drag.x = g.input.drag.y = 0; g.input.drag.zoom = 1; const P = o.que === 'panel' ? [o.x - S(o.yaw) * 0.55, o.y + 1.86, o.z - C(o.yaw) * 0.55] : [o.x + S(o.yaw) * 0.42, o.y + 1.36, o.z + C(o.yaw) * 0.42]; this.foco = { o, P, yaw: o.yaw, y0: o.yaw, e: o.que === 'panel' ? -0.98 : o.e ?? -0.1, fov: o.que === 'panel' ? 50 : 16 }; if (o.que !== 'panel') this.tubo(true); })) g.audio.sfx('no'); }
+  tubo(on) { let d = this.el; if (!d) { d = this.el = document.createElement('div'); d.id = 'catalejo'; d.innerHTML = '<b></b><span></span>'; document.body.append(d); } d.hidden = !on; this.g.ui.hud.classList.toggle('tubo', on); }
+  levanta() { const g = this.g; if (g.pie.fase === 'sitio') { this.sale = true; return true; } if (g.pie.fase === 'mira') { this.foco = null; this.tubo(false); g.pie.fase = 'libre'; g.rig.pasea(g.pie.p.yaw); g.rig.mezcla(0.6); return true; } return false; }
+  corta() { if (this.st) { this.st.de = null; this.st = null; } this.k = 0; if (this.foco) { this.foco = null; this.tubo(false); } }
+  paso(dt, inp) {
+    const g = this.g, pie = g.pie, p = pie.p, m = Math.hypot(inp.px || 0, inp.py || 0); this.t += dt; p.v = 0;
+    if (pie.fase === 'sitio') { const s = this.st; if (m > 0.5 && this.t > 0.6) this.sale = true; this.k = clamp(this.k + (this.sale ? -dt : dt) / 1.25); p.yaw = s.yaw; if (this.sale && this.k <= 0) { s.de = null; this.st = null; pie.fase = 'libre'; } const my = wrapPi(g.rig.vy - p.yaw); p.mira = damp(p.mira, Math.abs(my) < 1.9 ? clamp(my, -1.05, 1.05) : 0, 3.5, dt); p.miraY = damp(p.miraY, 0, 4, dt); g.prompt = this.sale ? null : g.input.nombre('usar') + '  ' + (SILLA[s.que] ? 'Levantarte' : 'Seguir'); return; }
+    const f = this.foco, d = g.input.drag; if (!f) { pie.fase = 'libre'; return; } if (f.o.que === 'panel') { if (m > 0.5) this.levanta(); f.yaw = clamp(f.yaw + d.x * 0.3, f.y0 - 0.35, f.y0 + 0.35); f.e = clamp(f.e - d.y * 0.3, -1.15, -0.75); } else { const v = f.fov / 45; f.zoom = clamp((f.zoom || 1) * Math.exp(((inp.brake || 0) * (g.input.pad ? 1 : 0) - (inp.gas || 0) * (g.input.pad ? 1 : 0)) * dt * 1.4), 0.32, 2.2); f.fov = damp(f.fov, clamp(16 * f.zoom * d.zoom * d.zoom, 4.5, 34), 8, dt); f.yaw = clamp(f.yaw + d.x * v - (inp.px || 0) * dt * v * 0.9, f.y0 - 1.5, f.y0 + 1.5); f.e = clamp(f.e - d.y * v + (inp.py || 0) * dt * v * 0.7, -0.75, 0.5); this.nombra(f); } d.x = d.y = 0; g.prompt = g.input.nombre('usar') + '  Dejar de mirar'; if (f.o.que !== 'panel') { const q = g.prompt + '     ' + (g.input.pad ? 'Gatillos' : 'Rueda') + '  Acercar'; if (this.txt !== q) this.el.lastChild.textContent = this.txt = q; }
+  }
+  // cámara del catalejo o del panel (la llama Rig)
+  camara(c, rig) { const f = this.foco; c.position.set(...f.P); rig.pos.copy(c.position); rig.y = f.P[1]; c.up.set(0, 1, 0); c.lookAt(f.P[0] + S(f.yaw) * C(f.e) * 9, f.P[1] + S(f.e) * 9, f.P[2] + C(f.yaw) * C(f.e) * 9); rig.yaw = f.yaw; rig.roll = 0; rig.setFov(f.fov); }
+  // punto del suelo al que apunta el catalejo: allí es donde hace falta ver gente
+  get lejos() { const f = this.foco; if (!f || f.o.que === 'panel') return null; const w = this.g.w, a = [S(f.yaw) * C(f.e), S(f.e), C(f.yaw) * C(f.e)]; let u = 12; for (let i = 0; i < 90; i++) { const x = f.P[0] + a[0] * u, y = f.P[1] + a[1] * u, z = f.P[2] + a[2] * u, h = y - w.alto(x, z); if (h < 0.6) return { x, y, z, d: u }; u += Math.max(3, h * 0.5); if (u > 1400) break; } return null; }
+  nombra(f) { if ((f.t = (f.t || 0) - 1) > 0) return; f.t = 14; const g = this.g, q = this.lejos; f.q = q; let B = null, b = 1e9; for (const p of g.w.pois) { const dx = p.x - f.P[0], dz = p.z - f.P[2], d = Math.hypot(dx, dz), e = Math.abs(wrapPi(Math.atan2(dx, dz) - f.yaw)); if (d < 60 || d > 1500 || e > (f.fov / 114) * 0.8) continue; const el = Math.abs(Math.atan2(p.y + 3 - f.P[1], d) - f.e); if (el > (f.fov / 114) * 0.7) continue; if (q && q.d < d - 90) continue; if (e + el < b) { b = e + el; B = [p, d]; } } this.el.firstChild.textContent = B ? B[0].name + ', a ' + Math.round(B[1] / 10) * 10 + ' m' : ''; }
+  // ---- postura ----
+  pinta(P, dt) {
+    const g = this.g, r = g.rider, p = g.pie.p, s = this.st, A = this.A, B = this.B, E = r.escala || 1, id = 3; if (!s) return false; if (!SILLA[s.que]) { r.root.position.set(p.x, p.y, p.z); r.root.rotation.set(0, p.yaw, 0); quieto(r, A, { t: p.t, id, mira: p.mira }); apoyado(r, B, { t: p.t, id, h: (s.h + s.y - p.y) / E, mira: p.mira, miraY: p.miraY }); funde(P, A, B, smooth(0, 1, this.k)); return true; }
+    r.root.position.set(s.x, s.y, s.z); r.root.rotation.set(0, s.yaw, 0); const h = s.h / E, k = smooth(0, 1, this.k); sentado(r, B, { t: p.t, id, h, pies: (s.pies || 0) / E, mira: p.mira, miraY: p.miraY, inc: s.mesa ? 0.14 : 0.04 }); if (s.mesa) { const y = (s.mesa + 0.035) / E, z = (s.que === 'taburete' ? 0.36 : s.paso ? 0.46 : 0.4) / E; manos(r, B, { L: [0.17, y, z, 1, 0.3, [-0.6, -0.15, 0.9], [-0.2, 0.95, 0]], R: [-0.14, y, z, 1, 0.3, [0.6, -0.15, 0.9], [0.2, 0.95, 0]] }); } if (k >= 1) { P.set(B); return true; } const c = C(s.yaw), n = S(s.yaw), e = s.via.at(-1), dx = e[0] - s.x, dz = e[1] - s.z; quieto(r, A, { t: p.t, id }); mueve(A, M4.makeTranslation((dx * c - dz * n) / E, (p.y - s.y) / E, (dx * n + dz * c) / E)); sentandose(P, A, B, k); return true;
+  }
+}
